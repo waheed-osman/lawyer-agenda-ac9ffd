@@ -1,0 +1,52 @@
+name: Build Flutter Web
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate Web platform files
+        run: |
+          HAD_WIDGET_TEST=0
+          if [ -f test/widget_test.dart ]; then HAD_WIDGET_TEST=1; fi
+          flutter create . --platforms=web --project-name lawyer_agenda --org com.example
+          if [ "$HAD_WIDGET_TEST" = "0" ]; then rm -f test/widget_test.dart; fi
+      - name: App display name (from tool/app_label.txt if present)
+        run: |
+          if [ -f tool/app_label.txt ]; then
+            LABEL=$(cat tool/app_label.txt | tr -d '\r\n')
+            sed -i "s|<title>[^<]*</title>|<title>$LABEL</title>|" web/index.html
+            sed -i "s|\"name\": \"[^\"]*\"|\"name\": \"$LABEL\"|; s|\"short_name\": \"[^\"]*\"|\"short_name\": \"$LABEL\"|" web/manifest.json
+          fi
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        continue-on-error: true
+      - name: Test
+        run: if [ -d test ]; then flutter test; else echo "No tests found"; fi
+        continue-on-error: true
+      - name: Build release Web
+        run: flutter build web --release --base-href "/lawyer-agenda-ac9ffd/"
+      - name: Upload Web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: build/web
+      - name: Deploy to GitHub Pages branch
+        uses: peaceiris/actions-gh-pages@v4
+        continue-on-error: true
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web
+          publish_branch: gh-pages
